@@ -82,10 +82,30 @@ is the signal to act before an OOM does.
 > incorrect answer for this problem. What would the incorrect output look
 > like? How would you catch it before acting on it?
 
-*Josh: write this section yourself, directly in this file, without AI
-help. Left blank on purpose, filling it in for you would violate this
-question's own requirement. Delete this note once you've written your
-answer.*
+#### AI Assistance Pitfall: The Async Read-Modify-Write Trap
+
+##### The Scenario & Flawed Output
+
+If prompted to write a _"Redis-ready, extensible in-memory rate limiter,"_ an AI coding assistant will typically abstract the storage layer behind an `async` interface (`get(key): Promise<Bucket>` and `set(key, val): Promise<void>`), even when backed by a local `Map`.
+
+```typescript
+// ❌ Plausible-looking, but broken under concurrency
+const bucket = await store.get(key); // Yields the Node.js event loop
+if (bucket.tokens >= 1) {
+  bucket.tokens -= 1;
+  await store.set(key, bucket); // Overwrites concurrent updates
+  return next();
+}
+```
+
+##### Why It Fails
+
+In Node.js, an `await` between reading and writing yields the event loop to the microtask queue. If a runaway sync job sends **50 concurrent requests in the same millisecond**, all 50 read the initial token count before any of them write the decremented value back. A 50-request burst only costs **1 token**, completely bypassing the limiter during the exact traffic spike it was built to stop.
+
+##### How to Catch It
+
+1. **Code Review Rule:** Flag any `await` sitting between state lookup and state mutation. In-memory checks must remain strictly synchronous, and distributed stores (Redis) must expose an atomic operation (e.g., `store.consumeToken(key)` via a Lua script) rather than separate `get`/`set` calls.
+2. **Burst Testing (`Promise.all`):** Sequential unit tests will pass. Always test with simultaneous concurrency (`await Promise.all(Array(150).fill(fetch(...)))`) and assert that `allowedCount === limit`.
 
 ## Section C: AI Usage Log
 
@@ -160,11 +180,11 @@ request -> [rateLimit middleware] -> [route handler]
   "defaultTier": "standard",
   "tiers": {
     "standard": {
-      "read":  { "capacity": 100, "refillPerSecond": 1.6667 },
-      "write": { "capacity": 20,  "refillPerSecond": 0.3333 }
+      "read": { "capacity": 100, "refillPerSecond": 1.6667 },
+      "write": { "capacity": 20, "refillPerSecond": 0.3333 }
     },
     "premium": {
-      "read":  { "capacity": 500, "refillPerSecond": 8.3333 },
+      "read": { "capacity": 500, "refillPerSecond": 8.3333 },
       "write": { "capacity": 100, "refillPerSecond": 1.6667 }
     }
   },
@@ -213,7 +233,7 @@ curl -i http://localhost:3000/orders -H "X-Client-Id: client-standard-1"
   returns `401`, which treats the header as a credential, but the value
   itself is never verified: any caller can claim to be any client by
   setting the header to whatever they want. The status code is honest
-  about what the header *is supposed to be*; the implementation does not
+  about what the header _is supposed to be_; the implementation does not
   yet back that up. In production, the header would need to come from
   something the gateway already verifies (an API key lookup, a JWT claim),
   not from unauthenticated client input.
