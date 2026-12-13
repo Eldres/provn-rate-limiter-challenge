@@ -1,0 +1,17 @@
+{
+  "defaultTier": "standard",
+  "tiers": {
+    "standard": {
+      "read": { "capacity": 100, "refillPerSecond": 1.6667 },
+      "write": { "capacity": 20, "refillPerSecond": 0.3333 }
+    },
+    "premium": {
+      "read": { "capacity": 500, "refillPerSecond": 8.3333 },
+      "write": { "capacity": 100, "refillPerSecond": 1.6667 }
+    }
+  },
+  "clientTiers": {
+    "client-standard-1": "standard",
+    "client-premium-1": "premium"
+  }
+}
